@@ -1,0 +1,45 @@
+{
+	"geode": "4.0.0",
+	"gd": {
+		"win": "2.2074",
+		"android": "2.2074"
+	},
+	"id": "user.fakeframecounter",
+	"name": "Fake Frame Counter",
+	"version": "v1.0.0",
+	"developer": "user",
+	"description": "Mỗi lần click: kêu ding + hình tròn + số ngẫu nhiên (bản larp).",
+	"settings": {
+		"enabled": {
+			"type": "bool",
+			"name": "Bật mod",
+			"default": true
+		},
+		"play-sound": {
+			"type": "bool",
+			"name": "Phát tiếng ding",
+			"default": true
+		},
+		"min-number": {
+			"type": "int",
+			"name": "Số nhỏ nhất",
+			"default": 1,
+			"min": 0,
+			"max": 999
+		},
+		"max-number": {
+			"type": "int",
+			"name": "Số lớn nhất",
+			"default": 9,
+			"min": 1,
+			"max": 999
+		},
+		"circle-size": {
+			"type": "float",
+			"name": "Kích thước hình tròn",
+			"default": 22.0,
+			"min": 8.0,
+			"max": 60.0
+		}
+	}
+}
