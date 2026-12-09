@@ -6,9 +6,9 @@
 	},
 	"id": "user.fakeframecounter",
 	"name": "Fake Frame Counter",
-	"version": "v1.0.0",
+	"version": "v1.1.0",
 	"developer": "user",
-	"description": "Mỗi lần click: kêu ding + hình tròn + số ngẫu nhiên (bản larp).",
+	"description": "Bảng đếm frame giả (larp): ding, vòng tròn tại nhân vật, số ngẫu nhiên.",
 	"settings": {
 		"enabled": {
 			"type": "bool",
@@ -20,26 +20,35 @@
 			"name": "Phát tiếng ding",
 			"default": true
 		},
-		"min-number": {
+		"show-list": {
+			"type": "bool",
+			"name": "Hiện bảng đếm bên trái",
+			"default": true
+		},
+		"show-info": {
+			"type": "bool",
+			"name": "Hiện chữ góc phải (ms, Hz)",
+			"default": true
+		},
+		"show-ring": {
+			"type": "bool",
+			"name": "Hiện vòng tròn tại nhân vật",
+			"default": true
+		},
+		"min-frame": {
 			"type": "int",
-			"name": "Số nhỏ nhất",
-			"default": 1,
+			"name": "Frame nhỏ nhất",
+			"default": 0,
 			"min": 0,
-			"max": 999
+			"max": 24
 		},
-		"max-number": {
+		"max-frame": {
 			"type": "int",
-			"name": "Số lớn nhất",
-			"default": 9,
+			"name": "Frame lớn nhất",
+			"default": 12,
 			"min": 1,
-			"max": 999
-		},
-		"circle-size": {
-			"type": "float",
-			"name": "Kích thước hình tròn",
-			"default": 22.0,
-			"min": 8.0,
-			"max": 60.0
+			"max": 24
 		}
 	}
 }
+
