@@ -3,10 +3,14 @@
 #include <Geode/modify/PlayLayer.hpp>
 #include <array>
 #include <random>
+#include <vector>
 
 using namespace geode::prelude;
 
 static constexpr int PANEL_TAG = 0xF4CF;
+static constexpr int MARKER_TAG = 0xF4D0;
+static constexpr float MARKER_SECONDS = 2.0f; // số + vòng tròn tồn tại bao lâu
+
 static std::array<int, 8> g_counts{};
 
 static const char* ROW_NAMES[8] = {
@@ -15,6 +19,10 @@ static const char* ROW_NAMES[8] = {
 static const ccColor3B ROW_COLORS[8] = {
 	{255, 110, 110}, {255, 140, 100}, {255, 175, 90}, {255, 230, 120},
 	{140, 235, 150}, {110, 230, 220}, {110, 170, 255}, {190, 140, 255}
+};
+// cao độ tiếng ding cho từng dòng (thấp -> cao)
+static const float ROW_PITCH[8] = {
+	0.70f, 0.80f, 0.90f, 1.00f, 1.12f, 1.26f, 1.41f, 1.60f
 };
 
 static std::mt19937& rng() {
@@ -86,6 +94,15 @@ class $modify(FakePlayLayer, PlayLayer) {
 		PlayLayer::resetLevel();
 		g_counts.fill(0);
 		refreshPanel(this);
+
+		// xoá số + vòng tròn cũ
+		if (m_objectLayer && m_objectLayer->getChildren()) {
+			std::vector<CCNode*> old;
+			for (auto child : CCArrayExt<CCNode*>(m_objectLayer->getChildren())) {
+				if (child->getTag() == MARKER_TAG) old.push_back(child);
+			}
+			for (auto n : old) n->removeFromParent();
+		}
 	}
 };
 
@@ -101,7 +118,7 @@ class $modify(FakeFrameLayer, GJBaseGameLayer) {
 
 		auto player = isPlayer1 ? m_player1 : m_player2;
 		if (!player) player = m_player1;
-		if (!player) return;
+		if (!player || !m_objectLayer) return;
 
 		float lo = static_cast<float>(Mod::get()->getSettingValue<double>("min-number"));
 		float hi = static_cast<float>(Mod::get()->getSettingValue<double>("max-number"));
@@ -123,40 +140,55 @@ class $modify(FakeFrameLayer, GJBaseGameLayer) {
 			text = std::to_string(n);
 		}
 
+		int idx = bucketOf(value);
+		ccColor3B col = ROW_COLORS[idx];
+
+		// tiếng ding: cùng âm thanh, khác cao độ theo từng dòng
 		if (Mod::get()->getSettingValue<bool>("play-sound")) {
-			FMODAudioEngine::sharedEngine()->playEffect("counter003.ogg");
+			FMODAudioEngine::sharedEngine()->playEffect("counter003.ogg", ROW_PITCH[idx], 0.f, 1.f);
 		}
 
 		// cộng vào bảng bên trái
-		g_counts[bucketOf(value)]++;
+		g_counts[idx]++;
 		refreshPanel(pl);
 
-		// vị trí nhân vật trên màn hình
-		auto world = m_objectLayer->convertToWorldSpace(player->getPosition());
-		auto pos = pl->convertToNodeSpace(world);
+		// đặt tại chỗ bấm, gắn vào màn chơi nên đứng yên khi level chạy
+		auto holder = CCNode::create();
+		holder->setTag(MARKER_TAG);
+		holder->setPosition(player->getPosition());
 
-		// vòng tròn nở ra rồi biến mất
 		auto ring = CCDrawNode::create();
-		ring->drawCircle({0.f, 0.f}, size, ccc4f(0.f, 0.f, 0.f, 0.f), 2.f, ccc4f(1.f, 1.f, 1.f, 0.9f), 48);
-		ring->setPosition(pos);
+		ring->drawCircle(
+			{0.f, 0.f}, size,
+			ccc4f(0.f, 0.f, 0.f, 0.f), 2.f,
+			ccc4f(col.r / 255.f, col.g / 255.f, col.b / 255.f, 0.95f), 48
+		);
 		ring->setScale(0.5f);
 		ring->runAction(CCSequence::create(
-			CCEaseOut::create(CCScaleTo::create(0.25f, 1.4f), 2.f),
-			CCRemoveSelf::create(),
+			CCScaleTo::create(0.1f, 1.f),
+			CCDelayTime::create(MARKER_SECONDS - 0.3f),
+			CCScaleTo::create(0.2f, 0.f),
 			nullptr
 		));
-		pl->addChild(ring, 1000);
+		holder->addChild(ring);
 
-		// số ngẫu nhiên phía trên nhân vật
 		auto label = CCLabelBMFont::create(text.c_str(), "bigFont.fnt");
+		label->setColor(col);
 		label->setScale(0.45f);
-		label->setPosition({pos.x, pos.y + size + 14.f});
+		label->setPosition({0.f, size + 14.f});
 		label->runAction(CCSequence::create(
-			CCDelayTime::create(0.15f),
-			CCFadeOut::create(0.25f),
+			CCDelayTime::create(MARKER_SECONDS - 0.3f),
+			CCFadeOut::create(0.3f),
+			nullptr
+		));
+		holder->addChild(label);
+
+		holder->runAction(CCSequence::create(
+			CCDelayTime::create(MARKER_SECONDS),
 			CCRemoveSelf::create(),
 			nullptr
 		));
-		pl->addChild(label, 1001);
+
+		m_objectLayer->addChild(holder, 10000);
 	}
 };
