@@ -10,6 +10,7 @@ using namespace geode::prelude;
 static constexpr int PANEL_TAG = 0xF4CF;
 static constexpr int MARKER_TAG = 0xF4D0;
 static constexpr float MARKER_SECONDS = 2.0f; // số + vòng tròn tồn tại bao lâu
+static constexpr float RING_THICKNESS = 3.5f; // độ dày vòng tròn
 
 static std::array<int, 8> g_counts{};
 
@@ -20,9 +21,9 @@ static const ccColor3B ROW_COLORS[8] = {
 	{255, 110, 110}, {255, 140, 100}, {255, 175, 90}, {255, 230, 120},
 	{140, 235, 150}, {110, 230, 220}, {110, 170, 255}, {190, 140, 255}
 };
-// cao độ tiếng ding cho từng dòng (thấp -> cao)
+// cao độ tiếng ding: dòng cao nhất = tiếng gốc, càng xuống càng trầm
 static const float ROW_PITCH[8] = {
-	0.70f, 0.80f, 0.90f, 1.00f, 1.12f, 1.26f, 1.41f, 1.60f
+	0.58f, 0.65f, 0.72f, 0.79f, 0.85f, 0.91f, 0.96f, 1.00f
 };
 
 static std::mt19937& rng() {
@@ -143,9 +144,9 @@ class $modify(FakeFrameLayer, GJBaseGameLayer) {
 		int idx = bucketOf(value);
 		ccColor3B col = ROW_COLORS[idx];
 
-		// tiếng ding: cùng âm thanh, khác cao độ theo từng dòng
+		// tiếng ding của bạn, hạ tông theo từng dòng
 		if (Mod::get()->getSettingValue<bool>("play-sound")) {
-			FMODAudioEngine::sharedEngine()->playEffect("counter003.ogg", ROW_PITCH[idx], 0.f, 1.f);
+			FMODAudioEngine::sharedEngine()->playEffect("ding.ogg"_spr, ROW_PITCH[idx], 0.f, 1.f);
 		}
 
 		// cộng vào bảng bên trái
@@ -160,10 +161,10 @@ class $modify(FakeFrameLayer, GJBaseGameLayer) {
 		auto ring = CCDrawNode::create();
 		ring->drawCircle(
 			{0.f, 0.f}, size,
-			ccc4f(0.f, 0.f, 0.f, 0.f), 2.f,
-			ccc4f(col.r / 255.f, col.g / 255.f, col.b / 255.f, 0.95f), 48
+			ccc4f(0.f, 0.f, 0.f, 0.f), RING_THICKNESS,
+			ccc4f(col.r / 255.f, col.g / 255.f, col.b / 255.f, 1.f), 48
 		);
-		ring->setScale(0.5f);
+		ring->setScale(0.6f);
 		ring->runAction(CCSequence::create(
 			CCScaleTo::create(0.1f, 1.f),
 			CCDelayTime::create(MARKER_SECONDS - 0.3f),
@@ -172,10 +173,12 @@ class $modify(FakeFrameLayer, GJBaseGameLayer) {
 		));
 		holder->addChild(ring);
 
+		// số nằm bên trái vòng tròn, nhỏ và cùng màu
 		auto label = CCLabelBMFont::create(text.c_str(), "bigFont.fnt");
 		label->setColor(col);
-		label->setScale(0.45f);
-		label->setPosition({0.f, size + 14.f});
+		label->setScale(0.3f);
+		label->setAnchorPoint({1.f, 0.5f});
+		label->setPosition({-(size + RING_THICKNESS + 4.f), 0.f});
 		label->runAction(CCSequence::create(
 			CCDelayTime::create(MARKER_SECONDS - 0.3f),
 			CCFadeOut::create(0.3f),
