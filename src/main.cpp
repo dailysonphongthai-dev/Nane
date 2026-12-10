@@ -1,182 +1,91 @@
 #include <Geode/Geode.hpp>
-#include <Geode/modify/PlayLayer.hpp>
 #include <Geode/modify/GJBaseGameLayer.hpp>
-#include <algorithm>
+#include <Geode/modify/PlayLayer.hpp>
 #include <array>
-#include <cmath>
-#include <cstdio>
 #include <random>
-#include <string>
 
 using namespace geode::prelude;
 
-namespace {
-	constexpr int HUD_TAG = 0xF4CE;
-	constexpr int COUNT_TAG = 100;   // 100..108
-	constexpr int INFO_TAG = 200;    // 200..203
-	constexpr int N = 9;
+static constexpr int PANEL_TAG = 0xF4CF;
+static std::array<int, 8> g_counts{};
 
-	struct Bucket {
-		const char* name;
-		int lo;
-		int hi;
-		ccColor3B color;
-	};
+static const char* ROW_NAMES[8] = {
+	"0-1:", "1-2:", "2-3:", "3-4:", "4-5:", "5-6:", "6-8:", "8-10:"
+};
+static const ccColor3B ROW_COLORS[8] = {
+	{255, 110, 110}, {255, 140, 100}, {255, 175, 90}, {255, 230, 120},
+	{140, 235, 150}, {110, 230, 220}, {110, 170, 255}, {190, 140, 255}
+};
 
-	const std::array<Bucket, N>& buckets() {
-		static const std::array<Bucket, N> b = {{
-			{"0-1:",   0,  1,  {255, 70, 70}},
-			{"2:",     2,  2,  {255, 160, 60}},
-			{"3:",     3,  3,  {255, 230, 70}},
-			{"4:",     4,  4,  {255, 255, 255}},
-			{"5-6:",   5,  6,  {130, 255, 130}},
-			{"7-8:",   7,  8,  {110, 170, 255}},
-			{"9-12:",  9,  12, {170, 120, 255}},
-			{"13-16:", 13, 16, {205, 140, 255}},
-			{"17-24:", 17, 24, {255, 130, 230}},
-		}};
-		return b;
+static std::mt19937& rng() {
+	static std::mt19937 r{std::random_device{}()};
+	return r;
+}
+
+static int bucketOf(float v) {
+	if (v < 1.f) return 0;
+	if (v < 2.f) return 1;
+	if (v < 3.f) return 2;
+	if (v < 4.f) return 3;
+	if (v < 5.f) return 4;
+	if (v < 6.f) return 5;
+	if (v < 8.f) return 6;
+	return 7;
+}
+
+static void buildPanel(PlayLayer* pl) {
+	if (pl->getChildByTag(PANEL_TAG)) return;
+	auto winSize = CCDirector::sharedDirector()->getWinSize();
+
+	auto panel = CCNode::create();
+	panel->setTag(PANEL_TAG);
+
+	for (int i = 0; i < 8; i++) {
+		float y = winSize.height * 0.72f - i * 17.f;
+
+		auto name = CCLabelBMFont::create(ROW_NAMES[i], "bigFont.fnt");
+		name->setScale(0.38f);
+		name->setAnchorPoint({0.f, 0.5f});
+		name->setPosition({10.f, y});
+		name->setColor(ROW_COLORS[i]);
+		panel->addChild(name);
+
+		auto count = CCLabelBMFont::create("0", "bigFont.fnt");
+		count->setScale(0.38f);
+		count->setAnchorPoint({0.f, 0.5f});
+		count->setPosition({62.f, y});
+		count->setColor(ROW_COLORS[i]);
+		count->setTag(100 + i);
+		panel->addChild(count);
 	}
+	pl->addChild(panel, 999);
+}
 
-	std::array<int, N> g_counts{};
-
-	std::mt19937& rng() {
-		static std::mt19937 r{std::random_device{}()};
-		return r;
-	}
-
-	int randInt(int lo, int hi) {
-		if (hi < lo) std::swap(lo, hi);
-		return std::uniform_int_distribution<int>(lo, hi)(rng());
-	}
-
-	double randReal(double lo, double hi) {
-		return std::uniform_real_distribution<double>(lo, hi)(rng());
-	}
-
-	// thiên về số nhỏ cho giống thật
-	int pickFrame(int lo, int hi) {
-		if (hi < lo) std::swap(lo, hi);
-		double r = randReal(0.0, 1.0);
-		return lo + static_cast<int>(std::floor((hi - lo + 1) * r * r));
-	}
-
-	int bucketOf(int f) {
-		for (int i = 0; i < N; i++) {
-			if (f >= buckets()[i].lo && f <= buckets()[i].hi) return i;
-		}
-		return N - 1;
-	}
-
-	std::string fmt1(const char* f, double v) {
-		char buf[64];
-		std::snprintf(buf, sizeof(buf), f, v);
-		return buf;
-	}
-
-	CCLabelBMFont* labelAt(CCNode* hud, int tag) {
-		if (!hud) return nullptr;
-		return typeinfo_cast<CCLabelBMFont*>(hud->getChildByTag(tag));
-	}
-
-	void refreshCounts(CCNode* hud, int highlight = -1) {
-		for (int i = 0; i < N; i++) {
-			auto lbl = labelAt(hud, COUNT_TAG + i);
-			if (!lbl) continue;
-			lbl->setString(std::to_string(g_counts[i]).c_str());
-			lbl->stopAllActions();
-			if (i == highlight) {
-				lbl->setColor(buckets()[i].color);
-				lbl->setScale(0.5f);
-				lbl->runAction(CCSequence::create(
-					CCScaleTo::create(0.06f, 0.8f),
-					CCScaleTo::create(0.25f, 0.5f),
-					nullptr
-				));
-			} else {
-				lbl->setColor({255, 255, 255});
-				lbl->setScale(0.5f);
-			}
-		}
-	}
-
-	void buildHud(PlayLayer* pl) {
-		if (auto old = pl->getChildByTag(HUD_TAG)) old->removeFromParent();
-
-		auto mod = Mod::get();
-		auto winSize = CCDirector::sharedDirector()->getWinSize();
-
-		auto hud = CCNode::create();
-		hud->setTag(HUD_TAG);
-
-		if (mod->getSettingValue<bool>("show-list")) {
-			for (int i = 0; i < N; i++) {
-				float y = winSize.height - 40.f - i * 17.f;
-
-				auto name = CCLabelBMFont::create(buckets()[i].name, "bigFont.fnt");
-				name->setAnchorPoint({0.f, 0.5f});
-				name->setScale(0.45f);
-				name->setColor(buckets()[i].color);
-				name->setPosition({10.f, y});
-				hud->addChild(name);
-
-				auto cnt = CCLabelBMFont::create("0", "bigFont.fnt");
-				cnt->setScale(0.5f);
-				cnt->setTag(COUNT_TAG + i);
-				cnt->setPosition({100.f, y});
-				hud->addChild(cnt);
-			}
-		}
-
-		if (mod->getSettingValue<bool>("show-info")) {
-			const char* init[4] = {"(0.000) w/ CBF", "CAN BE FROM 0 TO 0", "16.667 MS", "60 Hz"};
-			for (int i = 0; i < 4; i++) {
-				auto lbl = CCLabelBMFont::create(init[i], "bigFont.fnt");
-				lbl->setAnchorPoint({1.f, 0.5f});
-				lbl->setScale(i == 3 ? 0.35f : 0.42f);
-				lbl->setTag(INFO_TAG + i);
-				lbl->setPosition({winSize.width - 8.f, winSize.height - 34.f - i * 17.f});
-				hud->addChild(lbl);
-			}
-		}
-
-		pl->addChild(hud, 1000);
-	}
-
-	void updateInfo(CCNode* hud, int f) {
-		double value = f + randReal(0.0, 0.999);
-		double ms = randReal(16.5, 17.2);
-		int hz = static_cast<int>(std::lround(1000.0 / ms));
-		int lo = std::max(0, f - randInt(1, 2));
-		int hi = f + randInt(1, 2);
-
-		if (auto l = labelAt(hud, INFO_TAG + 0)) l->setString(fmt1("(%.3f) w/ CBF", value).c_str());
-		if (auto l = labelAt(hud, INFO_TAG + 1)) {
-			char buf[64];
-			std::snprintf(buf, sizeof(buf), "CAN BE FROM %d TO %d", lo, hi);
-			l->setString(buf);
-		}
-		if (auto l = labelAt(hud, INFO_TAG + 2)) l->setString(fmt1("%.3f MS", ms).c_str());
-		if (auto l = labelAt(hud, INFO_TAG + 3)) {
-			char buf[32];
-			std::snprintf(buf, sizeof(buf), "%d Hz", hz);
-			l->setString(buf);
+static void refreshPanel(PlayLayer* pl) {
+	auto panel = pl->getChildByTag(PANEL_TAG);
+	if (!panel) return;
+	for (int i = 0; i < 8; i++) {
+		if (auto label = typeinfo_cast<CCLabelBMFont*>(panel->getChildByTag(100 + i))) {
+			label->setString(std::to_string(g_counts[i]).c_str());
 		}
 	}
 }
 
-class $modify(FakeFramePlayLayer, PlayLayer) {
-	bool init(GJGameLevel* level, bool useReplay, bool dontCreateObjects) {
-		if (!PlayLayer::init(level, useReplay, dontCreateObjects)) return false;
+class $modify(FakePlayLayer, PlayLayer) {
+	void setupHasCompleted() {
+		PlayLayer::setupHasCompleted();
 		g_counts.fill(0);
-		if (Mod::get()->getSettingValue<bool>("enabled")) buildHud(this);
-		return true;
+		if (Mod::get()->getSettingValue<bool>("enabled") &&
+			Mod::get()->getSettingValue<bool>("show-table")) {
+			buildPanel(this);
+			refreshPanel(this);
+		}
 	}
 
 	void resetLevel() {
 		PlayLayer::resetLevel();
 		g_counts.fill(0);
-		refreshCounts(this->getChildByTag(HUD_TAG));
+		refreshPanel(this);
 	}
 };
 
@@ -185,52 +94,69 @@ class $modify(FakeFrameLayer, GJBaseGameLayer) {
 		GJBaseGameLayer::handleButton(down, button, isPlayer1);
 
 		if (!down) return;
-		auto mod = Mod::get();
-		if (!mod->getSettingValue<bool>("enabled")) return;
+		if (!Mod::get()->getSettingValue<bool>("enabled")) return;
 
 		auto pl = PlayLayer::get();
 		if (!pl || static_cast<GJBaseGameLayer*>(pl) != this) return;
 
-		int lo = static_cast<int>(mod->getSettingValue<int64_t>("min-frame"));
-		int hi = static_cast<int>(mod->getSettingValue<int64_t>("max-frame"));
-		int f = pickFrame(lo, hi);
-		int b = bucketOf(f);
-		auto color = buckets()[b].color;
+		auto player = isPlayer1 ? m_player1 : m_player2;
+		if (!player) player = m_player1;
+		if (!player) return;
 
-		if (mod->getSettingValue<bool>("play-sound")) {
+		float lo = static_cast<float>(Mod::get()->getSettingValue<double>("min-number"));
+		float hi = static_cast<float>(Mod::get()->getSettingValue<double>("max-number"));
+		float size = static_cast<float>(Mod::get()->getSettingValue<double>("circle-size"));
+		if (hi < lo) std::swap(lo, hi);
+
+		float value;
+		std::string text;
+		if (Mod::get()->getSettingValue<bool>("decimals")) {
+			value = std::uniform_real_distribution<float>(lo, hi)(rng());
+			value = std::round(value * 100.f) / 100.f;
+			text = fmt::format("{:.3f}", value);
+		} else {
+			int ilo = static_cast<int>(std::ceil(lo));
+			int ihi = static_cast<int>(std::floor(hi));
+			if (ihi < ilo) ihi = ilo;
+			int n = std::uniform_int_distribution<int>(ilo, ihi)(rng());
+			value = static_cast<float>(n);
+			text = std::to_string(n);
+		}
+
+		if (Mod::get()->getSettingValue<bool>("play-sound")) {
 			FMODAudioEngine::sharedEngine()->playEffect("counter003.ogg");
 		}
 
-		g_counts[b]++;
-		auto hud = pl->getChildByTag(HUD_TAG);
-		refreshCounts(hud, b);
-		updateInfo(hud, f);
+		// cộng vào bảng bên trái
+		g_counts[bucketOf(value)]++;
+		refreshPanel(pl);
 
-		// vòng tròn + số tại vị trí nhân vật, đứng yên trong màn chơi
-		if (mod->getSettingValue<bool>("show-ring")) {
-			auto player = isPlayer1 ? m_player1 : m_player2;
-			if (player && m_objectLayer) {
-				auto holder = CCNode::create();
-				holder->setPosition(player->getPosition());
+		// vị trí nhân vật trên màn hình
+		auto world = m_objectLayer->convertToWorldSpace(player->getPosition());
+		auto pos = pl->convertToNodeSpace(world);
 
-				auto ring = CCDrawNode::create();
-				ccColor4F c = {color.r / 255.f, color.g / 255.f, color.b / 255.f, 1.f};
-				ring->drawCircle({0.f, 0.f}, 11.f, {0.f, 0.f, 0.f, 0.f}, 3.f, c, 32);
-				holder->addChild(ring);
+		// vòng tròn nở ra rồi biến mất
+		auto ring = CCDrawNode::create();
+		ring->drawCircle({0.f, 0.f}, size, ccc4f(0.f, 0.f, 0.f, 0.f), 2.f, ccc4f(1.f, 1.f, 1.f, 0.9f), 48);
+		ring->setPosition(pos);
+		ring->setScale(0.5f);
+		ring->runAction(CCSequence::create(
+			CCEaseOut::create(CCScaleTo::create(0.25f, 1.4f), 2.f),
+			CCRemoveSelf::create(),
+			nullptr
+		));
+		pl->addChild(ring, 1000);
 
-				auto num = CCLabelBMFont::create(std::to_string(f).c_str(), "bigFont.fnt");
-				num->setScale(0.4f);
-				num->setColor(color);
-				num->setPosition({-18.f, 0.f});
-				holder->addChild(num);
-
-				holder->runAction(CCSequence::create(
-					CCDelayTime::create(2.f),
-					CCRemoveSelf::create(),
-					nullptr
-				));
-				m_objectLayer->addChild(holder, 1000);
-			}
-		}
+		// số ngẫu nhiên phía trên nhân vật
+		auto label = CCLabelBMFont::create(text.c_str(), "bigFont.fnt");
+		label->setScale(0.45f);
+		label->setPosition({pos.x, pos.y + size + 14.f});
+		label->runAction(CCSequence::create(
+			CCDelayTime::create(0.15f),
+			CCFadeOut::create(0.25f),
+			CCRemoveSelf::create(),
+			nullptr
+		));
+		pl->addChild(label, 1001);
 	}
 };
