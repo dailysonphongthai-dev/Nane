@@ -249,7 +249,15 @@ class $modify(FakeFrameLayer, GJBaseGameLayer) {
 		std::string text = "1";
 		int idx = 0;
 
-		if (down && Mod::get()->getSettingValue<bool>("enabled")) {
+		// which player was this click for?
+		auto player = isPlayer1 ? m_player1 : m_player2;
+		if (!player) player = m_player1;
+
+		// releasing the button while in wave counts too
+		bool waveRelease = !down && player && player->m_isDart &&
+			Mod::get()->getSettingValue<bool>("wave-release");
+
+		if ((down || waveRelease) && Mod::get()->getSettingValue<bool>("enabled")) {
 			auto pl = PlayLayer::get();
 			if (pl && static_cast<GJBaseGameLayer*>(pl) == this) {
 				std::string mode = Mod::get()->getSettingValue<std::string>("click-mode");
@@ -311,8 +319,6 @@ class $modify(FakeFrameLayer, GJBaseGameLayer) {
 		auto pl = PlayLayer::get();
 		if (!pl) return;
 
-		auto player = isPlayer1 ? m_player1 : m_player2;
-		if (!player) player = m_player1;
 		if (!player || !m_objectLayer) return;
 
 		float size = static_cast<float>(Mod::get()->getSettingValue<double>("circle-size"));
