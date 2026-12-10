@@ -2,6 +2,7 @@
 #include <Geode/modify/GJBaseGameLayer.hpp>
 #include <Geode/modify/PlayLayer.hpp>
 #include <array>
+#include <chrono>
 #include <fstream>
 #include <random>
 #include <string>
@@ -11,10 +12,11 @@ using namespace geode::prelude;
 
 static constexpr int PANEL_TAG = 0xF4CF;
 static constexpr int MARKER_TAG = 0xF4D0;
-static constexpr float MARKER_SECONDS = 2.0f; // so + vong tron ton tai bao lau
-static constexpr float RING_THICKNESS = 3.5f; // do day vong tron
+static constexpr float MARKER_SECONDS = 2.0f; // how long ring + number stay
+static constexpr float RING_THICKNESS = 3.5f; // ring thickness
 
 static std::array<int, 8> g_counts{};
+static double g_nextShow = 0.0; // for "Occasional" mode
 
 static const char* ROW_NAMES[8] = {
 	"0-1:", "1-2:", "2-3:", "3-4:", "4-5:", "5-6:", "6-8:", "8-10:"
@@ -23,12 +25,12 @@ static const ccColor3B ROW_COLORS[8] = {
 	{255, 110, 110}, {255, 140, 100}, {255, 175, 90}, {255, 230, 120},
 	{140, 235, 150}, {110, 230, 220}, {110, 170, 255}, {190, 140, 255}
 };
-// cao do tieng ding: dong cao nhat = tieng goc, cang xuong cang tram
+// ding pitch per row: top row = original sound, lower rows = lower pitch
 static const float ROW_PITCH[8] = {
 	0.58f, 0.65f, 0.72f, 0.79f, 0.85f, 0.91f, 0.96f, 1.00f
 };
 
-// Tieng ding cua ban, nhung thang vao code (khong can file ngoai)
+// The ding sound, embedded in the code (no external file needed)
 static const std::string DING_B64 =
 	"T2dnUwACAAAAAAAAAACAt0ksAAAAADJLKMoBHgF2b3JiaXMAAAAAAQB9AAAAAAAAIMsAAAAAAAC4AU9nZ1MAAAAAAAAAAAAAgLdJLAEAAACRnVqmDUD/////"
 	"/////////8kDdm9yYmlzDQAAAExhdmY2MC4xNi4xMDABAAAAHwAAAGVuY29kZXI9TGF2YzYwLjMxLjEwMiBsaWJ2b3JiaXMBBXZvcmJpcx9CQ1YBAAABABhj"
@@ -109,7 +111,7 @@ static std::vector<unsigned char> decodeBase64(const std::string& in) {
 	int bits = -8;
 	for (unsigned char c : in) {
 		auto pos = chars.find(static_cast<char>(c));
-		if (pos == std::string::npos) continue; // bo qua '=' va ky tu la
+		if (pos == std::string::npos) continue; // skip '=' and others
 		val = (val << 6) + static_cast<unsigned int>(pos);
 		bits += 6;
 		if (bits >= 0) {
@@ -120,7 +122,7 @@ static std::vector<unsigned char> decodeBase64(const std::string& in) {
 	return out;
 }
 
-// ghi file ding ra thu muc luu cua mod (1 lan), tra ve duong dan; rong neu loi
+// writes the ding to the mod's save folder once, returns its path ("" on failure)
 static std::string getDingPath() {
 	static std::string path;
 	static bool tried = false;
@@ -146,14 +148,20 @@ static std::mt19937& rng() {
 	return r;
 }
 
+static double nowSeconds() {
+	using namespace std::chrono;
+	return duration<double>(steady_clock::now().time_since_epoch()).count();
+}
+
+// upper bound inclusive: 1 -> "0-1", 2 -> "1-2", 3 -> "2-3", ...
 static int bucketOf(float v) {
-	if (v < 1.f) return 0;
-	if (v < 2.f) return 1;
-	if (v < 3.f) return 2;
-	if (v < 4.f) return 3;
-	if (v < 5.f) return 4;
-	if (v < 6.f) return 5;
-	if (v < 8.f) return 6;
+	if (v <= 1.f) return 0;
+	if (v <= 2.f) return 1;
+	if (v <= 3.f) return 2;
+	if (v <= 4.f) return 3;
+	if (v <= 5.f) return 4;
+	if (v <= 6.f) return 5;
+	if (v <= 8.f) return 6;
 	return 7;
 }
 
@@ -199,20 +207,27 @@ class $modify(FakePlayLayer, PlayLayer) {
 	void setupHasCompleted() {
 		PlayLayer::setupHasCompleted();
 		g_counts.fill(0);
+		g_nextShow = 0.0;
 		if (Mod::get()->getSettingValue<bool>("enabled") &&
 			Mod::get()->getSettingValue<bool>("show-table")) {
 			buildPanel(this);
 			refreshPanel(this);
 		}
-		getDingPath(); // chuan bi san file am thanh
+		// prepare the sound file and load it into memory now,
+		// so there is no delay when you click
+		auto dingPath = getDingPath();
+		if (!dingPath.empty()) {
+			FMODAudioEngine::sharedEngine()->preloadEffect(dingPath);
+		}
 	}
 
 	void resetLevel() {
 		PlayLayer::resetLevel();
 		g_counts.fill(0);
+		g_nextShow = 0.0;
 		refreshPanel(this);
 
-		// xoa so + vong tron cu
+		// remove old numbers + rings
 		if (m_objectLayer && m_objectLayer->getChildren()) {
 			std::vector<CCNode*> old;
 			for (auto child : CCArrayExt<CCNode*>(m_objectLayer->getChildren())) {
@@ -225,56 +240,85 @@ class $modify(FakePlayLayer, PlayLayer) {
 
 class $modify(FakeFrameLayer, GJBaseGameLayer) {
 	void handleButton(bool down, int button, bool isPlayer1) {
+		bool show = false;
+		float value = 1.f;
+		std::string text = "1";
+		int idx = 0;
+
+		if (down && Mod::get()->getSettingValue<bool>("enabled")) {
+			auto pl = PlayLayer::get();
+			if (pl && static_cast<GJBaseGameLayer*>(pl) == this) {
+				std::string mode = Mod::get()->getSettingValue<std::string>("click-mode");
+				bool alwaysOne = mode.find("Always") != std::string::npos;
+				bool occasional = mode.find("Occasional") != std::string::npos;
+				bool decimals = Mod::get()->getSettingValue<bool>("decimals");
+
+				show = true;
+				if (occasional) {
+					double now = nowSeconds();
+					if (now < g_nextShow) {
+						show = false;
+					} else {
+						g_nextShow = now + std::uniform_real_distribution<double>(1.0, 5.0)(rng());
+					}
+				}
+
+				if (show) {
+					if (alwaysOne) {
+						value = 1.f;
+						text = decimals ? "1.000" : "1";
+					} else {
+						float lo = static_cast<float>(Mod::get()->getSettingValue<double>("min-number"));
+						float hi = static_cast<float>(Mod::get()->getSettingValue<double>("max-number"));
+						if (hi < lo) std::swap(lo, hi);
+
+						if (decimals) {
+							value = std::uniform_real_distribution<float>(lo, hi)(rng());
+							value = std::round(value * 100.f) / 100.f;
+							text = fmt::format("{:.3f}", value);
+						} else {
+							int ilo = static_cast<int>(std::ceil(lo));
+							int ihi = static_cast<int>(std::floor(hi));
+							if (ihi < ilo) ihi = ilo;
+							int n = std::uniform_int_distribution<int>(ilo, ihi)(rng());
+							value = static_cast<float>(n);
+							text = std::to_string(n);
+						}
+					}
+					idx = bucketOf(value);
+
+					// play the sound FIRST, before anything else, to keep delay minimal
+					if (Mod::get()->getSettingValue<bool>("play-sound")) {
+						std::string dingPath = getDingPath();
+						if (!dingPath.empty()) {
+							FMODAudioEngine::sharedEngine()->playEffect(dingPath, ROW_PITCH[idx], 0.f, 1.f);
+						} else {
+							FMODAudioEngine::sharedEngine()->playEffect("counter003.ogg", ROW_PITCH[idx], 0.f, 1.f);
+						}
+					}
+				}
+			}
+		}
+
 		GJBaseGameLayer::handleButton(down, button, isPlayer1);
 
-		if (!down) return;
-		if (!Mod::get()->getSettingValue<bool>("enabled")) return;
+		if (!show) return;
 
 		auto pl = PlayLayer::get();
-		if (!pl || static_cast<GJBaseGameLayer*>(pl) != this) return;
+		if (!pl) return;
 
 		auto player = isPlayer1 ? m_player1 : m_player2;
 		if (!player) player = m_player1;
 		if (!player || !m_objectLayer) return;
 
-		float lo = static_cast<float>(Mod::get()->getSettingValue<double>("min-number"));
-		float hi = static_cast<float>(Mod::get()->getSettingValue<double>("max-number"));
 		float size = static_cast<float>(Mod::get()->getSettingValue<double>("circle-size"));
-		if (hi < lo) std::swap(lo, hi);
-
-		float value;
-		std::string text;
-		if (Mod::get()->getSettingValue<bool>("decimals")) {
-			value = std::uniform_real_distribution<float>(lo, hi)(rng());
-			value = std::round(value * 100.f) / 100.f;
-			text = fmt::format("{:.3f}", value);
-		} else {
-			int ilo = static_cast<int>(std::ceil(lo));
-			int ihi = static_cast<int>(std::floor(hi));
-			if (ihi < ilo) ihi = ilo;
-			int n = std::uniform_int_distribution<int>(ilo, ihi)(rng());
-			value = static_cast<float>(n);
-			text = std::to_string(n);
-		}
-
-		int idx = bucketOf(value);
 		ccColor3B col = ROW_COLORS[idx];
 
-		// tieng ding cua ban, ha tong theo tung dong
-		if (Mod::get()->getSettingValue<bool>("play-sound")) {
-			std::string dingPath = getDingPath();
-			if (!dingPath.empty()) {
-				FMODAudioEngine::sharedEngine()->playEffect(dingPath, ROW_PITCH[idx], 0.f, 1.f);
-			} else {
-				FMODAudioEngine::sharedEngine()->playEffect("counter003.ogg", ROW_PITCH[idx], 0.f, 1.f);
-			}
-		}
-
-		// cong vao bang ben trai
+		// add to the counter table
 		g_counts[idx]++;
 		refreshPanel(pl);
 
-		// dat tai cho bam, gan vao man choi nen dung yen khi level chay
+		// placed where you clicked, attached to the level so it stays in place
 		auto holder = CCNode::create();
 		holder->setTag(MARKER_TAG);
 		holder->setPosition(player->getPosition());
@@ -294,7 +338,7 @@ class $modify(FakeFrameLayer, GJBaseGameLayer) {
 		));
 		holder->addChild(ring);
 
-		// so nam ben trai vong tron, nho va cung mau
+		// number on the left of the ring, small and same color
 		auto label = CCLabelBMFont::create(text.c_str(), "bigFont.fnt");
 		label->setColor(col);
 		label->setScale(0.3f);
