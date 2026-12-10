@@ -8,7 +8,7 @@
 	"name": "Fake Frame Counter",
 	"version": "v1.1.0",
 	"developer": "user",
-	"description": "Bảng đếm frame giả (larp): ding, vòng tròn tại nhân vật, số ngẫu nhiên.",
+	"description": "Frame counter giả: mỗi lần click có ding, vòng tròn và số ngẫu nhiên.",
 	"settings": {
 		"enabled": {
 			"type": "bool",
@@ -20,35 +20,36 @@
 			"name": "Phát tiếng ding",
 			"default": true
 		},
-		"show-list": {
+		"show-table": {
 			"type": "bool",
 			"name": "Hiện bảng đếm bên trái",
 			"default": true
 		},
-		"show-info": {
+		"decimals": {
 			"type": "bool",
-			"name": "Hiện chữ góc phải (ms, Hz)",
-			"default": true
+			"name": "Số thập phân (kiểu 6.520)",
+			"default": false
 		},
-		"show-ring": {
-			"type": "bool",
-			"name": "Hiện vòng tròn tại nhân vật",
-			"default": true
+		"min-number": {
+			"type": "float",
+			"name": "Số nhỏ nhất",
+			"default": 1.0,
+			"min": 0.0,
+			"max": 99.0
 		},
-		"min-frame": {
-			"type": "int",
-			"name": "Frame nhỏ nhất",
-			"default": 0,
-			"min": 0,
-			"max": 24
+		"max-number": {
+			"type": "float",
+			"name": "Số lớn nhất",
+			"default": 10.0,
+			"min": 1.0,
+			"max": 99.0
 		},
-		"max-frame": {
-			"type": "int",
-			"name": "Frame lớn nhất",
-			"default": 12,
-			"min": 1,
-			"max": 24
+		"circle-size": {
+			"type": "float",
+			"name": "Kích thước vòng tròn",
+			"default": 18.0,
+			"min": 8.0,
+			"max": 60.0
 		}
 	}
 }
-
