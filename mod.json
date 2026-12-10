@@ -47,9 +47,9 @@
 		"circle-size": {
 			"type": "float",
 			"name": "Kích thước vòng tròn",
-			"default": 18.0,
-			"min": 8.0,
-			"max": 60.0
+			"default": 10.0,
+			"min": 4.0,
+			"max": 40.0
 		}
 	}
 }
