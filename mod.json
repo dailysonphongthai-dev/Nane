@@ -6,47 +6,58 @@
 	},
 	"id": "user.fakeframecounter",
 	"name": "Fake Frame Counter",
-	"version": "v1.1.0",
+	"version": "v1.2.0",
 	"developer": "user",
-	"description": "Frame counter giả: mỗi lần click có ding, vòng tròn và số ngẫu nhiên.",
+	"description": "A fake frame counter: every click shows a ding, a colored ring and a random number.",
 	"settings": {
 		"enabled": {
 			"type": "bool",
-			"name": "Bật mod",
+			"name": "Enable mod",
 			"default": true
+		},
+		"click-mode": {
+			"type": "string",
+			"name": "Click mode",
+			"description": "Every click: shows on every click. Occasional: shows only now and then (about every 1-5 seconds). Always 1: every click gives 1 (row 0-1).",
+			"default": "Every click",
+			"one-of": [
+				"Every click",
+				"Occasional (about 1-5s)",
+				"Always 1"
+			]
 		},
 		"play-sound": {
 			"type": "bool",
-			"name": "Phát tiếng ding",
+			"name": "Play ding sound",
 			"default": true
 		},
 		"show-table": {
 			"type": "bool",
-			"name": "Hiện bảng đếm bên trái",
+			"name": "Show counter table",
 			"default": true
 		},
 		"decimals": {
 			"type": "bool",
-			"name": "Số thập phân (kiểu 6.520)",
+			"name": "Decimal numbers (like 6.520)",
 			"default": false
 		},
 		"min-number": {
 			"type": "float",
-			"name": "Số nhỏ nhất",
+			"name": "Minimum number",
 			"default": 1.0,
 			"min": 0.0,
 			"max": 99.0
 		},
 		"max-number": {
 			"type": "float",
-			"name": "Số lớn nhất",
+			"name": "Maximum number",
 			"default": 10.0,
 			"min": 1.0,
 			"max": 99.0
 		},
 		"circle-size": {
 			"type": "float",
-			"name": "Kích thước vòng tròn",
+			"name": "Ring size",
 			"default": 10.0,
 			"min": 4.0,
 			"max": 40.0
