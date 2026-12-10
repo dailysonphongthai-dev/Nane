@@ -6,7 +6,7 @@
 	},
 	"id": "user.fakeframecounter",
 	"name": "Fake Frame Counter",
-	"version": "v1.2.0",
+	"version": "v1.3.0",
 	"developer": "user",
 	"description": "A fake frame counter: every click shows a ding, a colored ring and a random number.",
 	"settings": {
@@ -25,6 +25,12 @@
 				"Occasional (about 1-5s)",
 				"Always 1"
 			]
+		},
+		"wave-release": {
+			"type": "bool",
+			"name": "Count wave releases",
+			"description": "When in wave, letting go of the button also counts as a click.",
+			"default": true
 		},
 		"play-sound": {
 			"type": "bool",
