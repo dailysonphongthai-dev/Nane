@@ -4,6 +4,7 @@
 #include <array>
 #include <filesystem>
 #include <random>
+#include <string>
 #include <vector>
 
 using namespace geode::prelude;
@@ -147,10 +148,10 @@ class $modify(FakeFrameLayer, GJBaseGameLayer) {
 
 		// tiếng ding của bạn, hạ tông theo từng dòng
 		if (Mod::get()->getSettingValue<bool>("play-sound")) {
-			auto dingPath = Mod::get()->getResourcesDir() / "ding.ogg";
+			std::string dingStr = (Mod::get()->getResourcesDir() / "ding.ogg").string();
 			std::error_code ec;
-			if (std::filesystem::exists(dingPath, ec)) {
-				FMODAudioEngine::sharedEngine()->playEffect(dingPath.string(), ROW_PITCH[idx], 0.f, 1.f);
+			if (std::filesystem::exists(std::filesystem::path(dingStr), ec)) {
+				FMODAudioEngine::sharedEngine()->playEffect(dingStr, ROW_PITCH[idx], 0.f, 1.f);
 			} else {
 				// không thấy file thì dùng tạm tiếng có sẵn của game
 				FMODAudioEngine::sharedEngine()->playEffect("counter003.ogg", ROW_PITCH[idx], 0.f, 1.f);
