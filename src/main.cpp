@@ -2,6 +2,7 @@
 #include <Geode/modify/GJBaseGameLayer.hpp>
 #include <Geode/modify/PlayLayer.hpp>
 #include <Geode/ui/Notification.hpp>
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <fstream>
@@ -158,6 +159,32 @@ static std::mt19937& rng() {
 static double nowSeconds() {
 	using namespace std::chrono;
 	return duration<double>(steady_clock::now().time_since_epoch()).count();
+}
+
+enum class Dist { Uniform, Realistic, Sloppy };
+
+// picks a number in [lo, hi] following the chosen click mode
+static float sampleValue(Dist d, float lo, float hi) {
+	float range = hi - lo;
+	if (range <= 0.f) return lo;
+	switch (d) {
+		case Dist::Realistic: {
+			// bell curve: mostly the middle rows, rarely the very low or very high ones
+			float v = std::normal_distribution<float>(lo + range * 0.5f, range / 5.f)(rng());
+			return std::clamp(v, lo, hi);
+		}
+		case Dist::Sloppy: {
+			// mostly high numbers, but now and then a really low one (about 12% of clicks)
+			if (std::uniform_real_distribution<float>(0.f, 1.f)(rng()) < 0.12f) {
+				if (std::uniform_real_distribution<float>(0.f, 1.f)(rng()) < 0.7f) return lo;
+				return std::min(hi, lo + std::uniform_real_distribution<float>(0.f, 0.4f)(rng()));
+			}
+			float v = std::normal_distribution<float>(lo + range * 0.85f, range * 0.08f)(rng());
+			return std::clamp(v, lo, hi);
+		}
+		default:
+			return std::uniform_real_distribution<float>(lo, hi)(rng());
+	}
 }
 
 // upper bound inclusive: 1 -> "0-1", 2 -> "1-2", 3 -> "2-3", ...
@@ -331,6 +358,11 @@ class $modify(FakeFrameLayer, GJBaseGameLayer) {
 		std::string mode = Mod::get()->getSettingValue<std::string>("click-mode");
 		bool alwaysOne = mode.find("Always") != std::string::npos;
 		bool occasional = mode.find("Occasional") != std::string::npos;
+		// number style is its own setting, so it works together with any click mode
+		std::string style = Mod::get()->getSettingValue<std::string>("number-style");
+		Dist dist = Dist::Uniform;
+		if (style.find("Realistic") != std::string::npos) dist = Dist::Realistic;
+		else if (style.find("Sloppy") != std::string::npos) dist = Dist::Sloppy;
 		bool decimals = Mod::get()->getSettingValue<bool>("decimals");
 
 		if (occasional) {
@@ -354,14 +386,21 @@ class $modify(FakeFrameLayer, GJBaseGameLayer) {
 				value = 1.f;
 				text = decimals ? "1.000" : "1";
 			} else if (decimals) {
-				value = std::uniform_real_distribution<float>(lo, hi)(rng());
+				value = sampleValue(dist, lo, hi);
 				value = std::round(value * 100.f) / 100.f;
 				text = fmt::format("{:.3f}", value);
 			} else {
 				int ilo = static_cast<int>(std::ceil(lo));
 				int ihi = static_cast<int>(std::floor(hi));
 				if (ihi < ilo) ihi = ilo;
-				int n = std::uniform_int_distribution<int>(ilo, ihi)(rng());
+				int n;
+				if (dist == Dist::Uniform) {
+					n = std::uniform_int_distribution<int>(ilo, ihi)(rng());
+				} else {
+					n = static_cast<int>(std::lround(
+						sampleValue(dist, static_cast<float>(ilo), static_cast<float>(ihi))));
+					n = std::clamp(n, ilo, ihi);
+				}
 				value = static_cast<float>(n);
 				text = std::to_string(n);
 			}
