@@ -1,3 +1,7 @@
+# v1.4.1
+- Changed: reworked dual mode handling, so both icons are counted however the game reports the click, and never twice for the same click
+- Added: "Show debug info" setting, shows a small notification on every click with how the game reported it (useful for reporting dual mode problems, leave it off normally)
+
 # v1.4.0
 - Changed: the ding pitch now centers on row 4-5 (the original sound). Rows above it go up in pitch, rows below it drop much faster, so the 0-1 ding is a lot deeper
 - Added: dual mode support, both icons now count (each one gets its own ring, number, ding and counter entry)
