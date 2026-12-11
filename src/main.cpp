@@ -1,6 +1,7 @@
 #include <Geode/Geode.hpp>
 #include <Geode/modify/GJBaseGameLayer.hpp>
 #include <Geode/modify/PlayLayer.hpp>
+#include <Geode/ui/Notification.hpp>
 #include <array>
 #include <chrono>
 #include <fstream>
@@ -260,17 +261,39 @@ class $modify(FakeFrameLayer, GJBaseGameLayer) {
 		}
 
 		if (pl) {
-			// In dual mode with one player controlling both icons, one click
-			// moves both icons, so both of them count. In 2-player mode every
-			// icon gets its own click, so each click counts only for its icon.
+			// Dual mode with one player controlling both icons: one click moves
+			// both icons, so both of them count. In 2-player mode every icon has
+			// its own click, so each click counts only for its own icon.
 			bool twoPlayer = m_levelSettings && m_levelSettings->m_twoPlayerMode;
-			bool mirror = m_gameState.m_isDualMode && !twoPlayer && m_player2;
+			bool dual = m_gameState.m_isDualMode;
+			bool mirror = dual && !twoPlayer && m_player2;
+
+			if (Mod::get()->getSettingValue<bool>("debug-info")) {
+				Notification::create(
+					fmt::format("btn={} down={} p1={} dual={} 2p={} mirror={}",
+						button, down, isPlayer1, dual, twoPlayer, mirror),
+					NotificationIcon::None, 0.8f
+				)->show();
+			}
 
 			std::vector<PlayerObject*> targets;
 			if (mirror) {
-				if (isPlayer1) {
+				// handle both icons whichever way the game calls us, but only once
+				// per click (in case the game calls handleButton for each icon)
+				static double lastTime = 0.0;
+				static bool lastDown = false;
+				static int mask = 0;
+				double now = nowSeconds();
+				if (now - lastTime > 0.01 || lastDown != down) mask = 0;
+				lastTime = now;
+				lastDown = down;
+				if (!(mask & 1)) {
 					targets.push_back(m_player1);
+					mask |= 1;
+				}
+				if (!(mask & 2)) {
 					targets.push_back(m_player2);
+					mask |= 2;
 				}
 			} else {
 				auto t = isPlayer1 ? m_player1 : m_player2;
