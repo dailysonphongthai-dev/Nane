@@ -14,6 +14,7 @@ static constexpr int PANEL_TAG = 0xF4CF;
 static constexpr int MARKER_TAG = 0xF4D0;
 static constexpr float MARKER_SECONDS = 2.0f; // how long ring + number stay
 static constexpr float RING_THICKNESS = 3.5f; // ring thickness
+static constexpr float RING_OUTLINE = 1.2f;   // black outline width (inside and outside the ring)
 
 static std::array<int, 8> g_counts{};
 static double g_nextShow = 0.0; // for "Occasional" mode
@@ -25,9 +26,10 @@ static const ccColor3B ROW_COLORS[8] = {
 	{255, 110, 110}, {255, 140, 100}, {255, 175, 90}, {255, 230, 120},
 	{140, 235, 150}, {110, 230, 220}, {110, 170, 255}, {190, 140, 255}
 };
-// ding pitch per row: top row = original sound, lower rows = lower pitch
+// ding pitch per row: row 4-5 = the original sound, rows above go up,
+// rows below drop fast (0-1 is the deepest). Edit these to taste.
 static const float ROW_PITCH[8] = {
-	0.58f, 0.65f, 0.72f, 0.79f, 0.85f, 0.91f, 0.96f, 1.00f
+	0.40f, 0.52f, 0.65f, 0.81f, 1.00f, 1.15f, 1.32f, 1.52f
 };
 
 // The ding sound, embedded in the code (no external file needed)
@@ -244,129 +246,170 @@ class $modify(FakePlayLayer, PlayLayer) {
 
 class $modify(FakeFrameLayer, GJBaseGameLayer) {
 	void handleButton(bool down, int button, bool isPlayer1) {
-		bool show = false;
-		float value = 1.f;
-		std::string text = "1";
-		int idx = 0;
+		struct Snap {
+			PlayerObject* player;
+			bool onGround;
+			double yVel;
+		};
+		std::vector<Snap> snaps;
+		PlayLayer* pl = nullptr;
 
-		// which player was this click for?
-		auto player = isPlayer1 ? m_player1 : m_player2;
-		if (!player) player = m_player1;
+		if (Mod::get()->getSettingValue<bool>("enabled")) {
+			auto p = PlayLayer::get();
+			if (p && static_cast<GJBaseGameLayer*>(p) == this) pl = p;
+		}
 
-		// releasing the button while in wave counts too
-		bool waveRelease = !down && player && player->m_isDart &&
-			Mod::get()->getSettingValue<bool>("wave-release");
+		if (pl) {
+			// In dual mode with one player controlling both icons, one click
+			// moves both icons, so both of them count. In 2-player mode every
+			// icon gets its own click, so each click counts only for its icon.
+			bool twoPlayer = m_levelSettings && m_levelSettings->m_twoPlayerMode;
+			bool mirror = m_gameState.m_isDualMode && !twoPlayer && m_player2;
 
-		if ((down || waveRelease) && Mod::get()->getSettingValue<bool>("enabled")) {
-			auto pl = PlayLayer::get();
-			if (pl && static_cast<GJBaseGameLayer*>(pl) == this) {
-				std::string mode = Mod::get()->getSettingValue<std::string>("click-mode");
-				bool alwaysOne = mode.find("Always") != std::string::npos;
-				bool occasional = mode.find("Occasional") != std::string::npos;
-				bool decimals = Mod::get()->getSettingValue<bool>("decimals");
-
-				show = true;
-				if (occasional) {
-					double now = nowSeconds();
-					if (now < g_nextShow) {
-						show = false;
-					} else {
-						g_nextShow = now + std::uniform_real_distribution<double>(1.0, 5.0)(rng());
-					}
+			std::vector<PlayerObject*> targets;
+			if (mirror) {
+				if (isPlayer1) {
+					targets.push_back(m_player1);
+					targets.push_back(m_player2);
 				}
+			} else {
+				auto t = isPlayer1 ? m_player1 : m_player2;
+				if (!t) t = m_player1;
+				targets.push_back(t);
+			}
 
-				if (show) {
-					if (alwaysOne) {
-						value = 1.f;
-						text = decimals ? "1.000" : "1";
-					} else {
-						float lo = static_cast<float>(Mod::get()->getSettingValue<double>("min-number"));
-						float hi = static_cast<float>(Mod::get()->getSettingValue<double>("max-number"));
-						if (hi < lo) std::swap(lo, hi);
-
-						if (decimals) {
-							value = std::uniform_real_distribution<float>(lo, hi)(rng());
-							value = std::round(value * 100.f) / 100.f;
-							text = fmt::format("{:.3f}", value);
-						} else {
-							int ilo = static_cast<int>(std::ceil(lo));
-							int ihi = static_cast<int>(std::floor(hi));
-							if (ihi < ilo) ihi = ilo;
-							int n = std::uniform_int_distribution<int>(ilo, ihi)(rng());
-							value = static_cast<float>(n);
-							text = std::to_string(n);
-						}
-					}
-					idx = bucketOf(value);
-
-					// play the sound FIRST, before anything else, to keep delay minimal
-					if (Mod::get()->getSettingValue<bool>("play-sound")) {
-						std::string dingPath = getDingPath();
-						if (!dingPath.empty()) {
-							FMODAudioEngine::sharedEngine()->playEffect(dingPath, ROW_PITCH[idx], 0.f, 1.f);
-						} else {
-							FMODAudioEngine::sharedEngine()->playEffect("counter003.ogg", ROW_PITCH[idx], 0.f, 1.f);
-						}
-					}
-				}
+			bool waveRelease = Mod::get()->getSettingValue<bool>("wave-release");
+			for (auto t : targets) {
+				if (!t) continue;
+				// letting go only counts while in wave
+				if (!down && !(t->m_isDart && waveRelease)) continue;
+				snaps.push_back({t, t->m_isOnGround, t->m_yVelocity});
 			}
 		}
 
 		GJBaseGameLayer::handleButton(down, button, isPlayer1);
 
-		if (!show) return;
+		if (!pl || snaps.empty() || !m_objectLayer) return;
 
-		auto pl = PlayLayer::get();
-		if (!pl) return;
+		// cube: clicking in mid-air (not on the ground, and not on an orb) does not count
+		std::vector<PlayerObject*> valid;
+		for (auto& s : snaps) {
+			auto t = s.player;
+			bool cube = !(t->m_isShip || t->m_isBird || t->m_isBall || t->m_isDart ||
+				t->m_isRobot || t->m_isSpider || t->m_isSwing);
+			if (down && cube) {
+				bool didSomething = s.onGround || t->m_yVelocity != s.yVel;
+				if (!didSomething) continue;
+			}
+			valid.push_back(t);
+		}
+		if (valid.empty()) return;
 
-		if (!player || !m_objectLayer) return;
+		std::string mode = Mod::get()->getSettingValue<std::string>("click-mode");
+		bool alwaysOne = mode.find("Always") != std::string::npos;
+		bool occasional = mode.find("Occasional") != std::string::npos;
+		bool decimals = Mod::get()->getSettingValue<bool>("decimals");
 
+		if (occasional) {
+			double now = nowSeconds();
+			if (now < g_nextShow) return;
+			g_nextShow = now + std::uniform_real_distribution<double>(1.0, 5.0)(rng());
+		}
+
+		float lo = static_cast<float>(Mod::get()->getSettingValue<double>("min-number"));
+		float hi = static_cast<float>(Mod::get()->getSettingValue<double>("max-number"));
+		if (hi < lo) std::swap(lo, hi);
 		float size = static_cast<float>(Mod::get()->getSettingValue<double>("circle-size"));
-		ccColor3B col = ROW_COLORS[idx];
+		float numberSize = static_cast<float>(Mod::get()->getSettingValue<double>("number-size"));
+		bool instant = Mod::get()->getSettingValue<std::string>("ring-style").find("Instant") != std::string::npos;
+		bool playSound = Mod::get()->getSettingValue<bool>("play-sound");
 
-		// add to the counter table
-		g_counts[idx]++;
+		for (auto player : valid) {
+			float value;
+			std::string text;
+			if (alwaysOne) {
+				value = 1.f;
+				text = decimals ? "1.000" : "1";
+			} else if (decimals) {
+				value = std::uniform_real_distribution<float>(lo, hi)(rng());
+				value = std::round(value * 100.f) / 100.f;
+				text = fmt::format("{:.3f}", value);
+			} else {
+				int ilo = static_cast<int>(std::ceil(lo));
+				int ihi = static_cast<int>(std::floor(hi));
+				if (ihi < ilo) ihi = ilo;
+				int n = std::uniform_int_distribution<int>(ilo, ihi)(rng());
+				value = static_cast<float>(n);
+				text = std::to_string(n);
+			}
+
+			int idx = bucketOf(value);
+			ccColor3B col = ROW_COLORS[idx];
+
+			if (playSound) {
+				std::string dingPath = getDingPath();
+				if (!dingPath.empty()) {
+					FMODAudioEngine::sharedEngine()->playEffect(dingPath, ROW_PITCH[idx], 0.f, 1.f);
+				} else {
+					FMODAudioEngine::sharedEngine()->playEffect("counter003.ogg", ROW_PITCH[idx], 0.f, 1.f);
+				}
+			}
+
+			g_counts[idx]++;
+
+			// placed where the icon was, attached to the level so it stays in place
+			auto holder = CCNode::create();
+			holder->setTag(MARKER_TAG);
+			holder->setPosition(player->getPosition());
+
+			// ring: black outline on both sides (outer edge and the inner circle) + colored band
+			auto ring = CCDrawNode::create();
+			ccColor4F clear = ccc4f(0.f, 0.f, 0.f, 0.f);
+			ring->drawCircle({0.f, 0.f}, size, clear, RING_THICKNESS + RING_OUTLINE * 2.f,
+				ccc4f(0.f, 0.f, 0.f, 1.f), 48);
+			ring->drawCircle({0.f, 0.f}, size, clear, RING_THICKNESS,
+				ccc4f(col.r / 255.f, col.g / 255.f, col.b / 255.f, 1.f), 48);
+
+			if (instant) {
+				// shows up right away, no zoom
+				ring->runAction(CCSequence::create(
+					CCDelayTime::create(MARKER_SECONDS - 0.2f),
+					CCScaleTo::create(0.2f, 0.f),
+					nullptr
+				));
+			} else {
+				ring->setScale(0.6f);
+				ring->runAction(CCSequence::create(
+					CCScaleTo::create(0.1f, 1.f),
+					CCDelayTime::create(MARKER_SECONDS - 0.3f),
+					CCScaleTo::create(0.2f, 0.f),
+					nullptr
+				));
+			}
+			holder->addChild(ring);
+
+			// number on the left of the ring, same color
+			auto label = CCLabelBMFont::create(text.c_str(), "bigFont.fnt");
+			label->setColor(col);
+			label->setScale(numberSize);
+			label->setAnchorPoint({1.f, 0.5f});
+			label->setPosition({-(size + RING_THICKNESS * 0.5f + RING_OUTLINE + 5.f), 0.f});
+			label->runAction(CCSequence::create(
+				CCDelayTime::create(MARKER_SECONDS - 0.3f),
+				CCFadeOut::create(0.3f),
+				nullptr
+			));
+			holder->addChild(label);
+
+			holder->runAction(CCSequence::create(
+				CCDelayTime::create(MARKER_SECONDS),
+				CCRemoveSelf::create(),
+				nullptr
+			));
+
+			m_objectLayer->addChild(holder, 10000);
+		}
+
 		refreshPanel(pl);
-
-		// placed where you clicked, attached to the level so it stays in place
-		auto holder = CCNode::create();
-		holder->setTag(MARKER_TAG);
-		holder->setPosition(player->getPosition());
-
-		auto ring = CCDrawNode::create();
-		ring->drawCircle(
-			{0.f, 0.f}, size,
-			ccc4f(0.f, 0.f, 0.f, 0.f), RING_THICKNESS,
-			ccc4f(col.r / 255.f, col.g / 255.f, col.b / 255.f, 1.f), 48
-		);
-		ring->setScale(0.6f);
-		ring->runAction(CCSequence::create(
-			CCScaleTo::create(0.1f, 1.f),
-			CCDelayTime::create(MARKER_SECONDS - 0.3f),
-			CCScaleTo::create(0.2f, 0.f),
-			nullptr
-		));
-		holder->addChild(ring);
-
-		// number on the left of the ring, small and same color
-		auto label = CCLabelBMFont::create(text.c_str(), "bigFont.fnt");
-		label->setColor(col);
-		label->setScale(0.3f);
-		label->setAnchorPoint({1.f, 0.5f});
-		label->setPosition({-(size + RING_THICKNESS + 4.f), 0.f});
-		label->runAction(CCSequence::create(
-			CCDelayTime::create(MARKER_SECONDS - 0.3f),
-			CCFadeOut::create(0.3f),
-			nullptr
-		));
-		holder->addChild(label);
-
-		holder->runAction(CCSequence::create(
-			CCDelayTime::create(MARKER_SECONDS),
-			CCRemoveSelf::create(),
-			nullptr
-		));
-
-		m_objectLayer->addChild(holder, 10000);
 	}
 };
