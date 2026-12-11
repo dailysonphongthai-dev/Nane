@@ -1,3 +1,12 @@
+# v1.4.0
+- Changed: the ding pitch now centers on row 4-5 (the original sound). Rows above it go up in pitch, rows below it drop much faster, so the 0-1 ding is a lot deeper
+- Added: dual mode support, both icons now count (each one gets its own ring, number, ding and counter entry)
+- Added: 2-player mode support, each player counts for their own icon
+- Changed: cube clicks in mid-air (while jumping or after being bounced) no longer count, unless the click actually does something like hitting an orb
+- Added: "Ring appearance" setting: "Zoom (default)" zooms the ring in, "Instant" shows it immediately with no zoom
+- Added: black outline around the ring and around its inner circle
+- Added: "Number size" setting, and the number is now a bit bigger by default
+
 # v1.3.0
 - Added: releasing the button while in wave now counts as a click (ding, ring, number, counter table)
 - Added: "Count wave releases" setting, so you can turn this off
