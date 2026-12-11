@@ -6,8 +6,8 @@
 	},
 	"id": "user.fakeframecounter",
 	"name": "Fake Frame Counter",
-	"version": "v1.4.1",
-	"developer": "user",
+	"version": "v1.5.0",
+	"developer": "Biorus",
 	"description": "A fake frame counter: every click shows a ding, a colored ring and a random number.",
 	"settings": {
 		"enabled": {
@@ -24,6 +24,17 @@
 				"Every click",
 				"Occasional (about 1-5s)",
 				"Always 1"
+			]
+		},
+		"number-style": {
+			"type": "string",
+			"name": "Number style",
+			"description": "Random: every number is equally likely. Realistic: bell curve, mostly the middle rows. Sloppy: mostly high numbers, but sometimes a really low one (row 0-1). Works with Every click and Occasional.",
+			"default": "Random (default)",
+			"one-of": [
+				"Random (default)",
+				"Realistic",
+				"Sloppy"
 			]
 		},
 		"ring-style": {
