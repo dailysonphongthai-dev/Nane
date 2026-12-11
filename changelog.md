@@ -1,3 +1,10 @@
+# v1.5.0
+- Added: "Number style" setting, works together with any click mode (Every click or Occasional):
+  - Random (default): every number from the range is equally likely
+  - Realistic: numbers follow a bell curve, mostly the middle rows (4-5, 5-6), rarely the very low or very high ones, which looks a lot more like a real player
+  - Sloppy: mostly high numbers, but about 1 in 8 clicks drops to the lowest number (row 0-1), so you get the sudden deep ding
+- Note: "Always 1" still gives 1 every click, whatever the number style is
+
 # v1.4.1
 - Changed: reworked dual mode handling, so both icons are counted however the game reports the click, and never twice for the same click
 - Added: "Show debug info" setting, shows a small notification on every click with how the game reported it (useful for reporting dual mode problems, leave it off normally)
