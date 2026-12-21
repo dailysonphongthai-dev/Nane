@@ -1,3 +1,6 @@
+# v1.5.1
+- Added: Windows (PC) support, the same .geode file now works on both PC and Android
+
 # v1.5.0
 - Added: "Number style" setting, works together with any click mode (Every click or Occasional):
   - Random (default): every number from the range is equally likely
